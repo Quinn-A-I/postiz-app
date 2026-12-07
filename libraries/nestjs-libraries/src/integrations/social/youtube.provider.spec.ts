@@ -244,3 +244,50 @@ describe('YouTube thumbnail retry after upload', () => {
     expect(source).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('YouTube upload session status', () => {
+  const sessionStatus = async (settings: Record<string, unknown>) => {
+    const provider = new YoutubeProvider();
+    jest.spyOn(provider as any, 'youtubeMediaSize').mockResolvedValue(10);
+    const fetchSpy = jest
+      .spyOn(provider as any, 'fetch')
+      .mockRejectedValue(new Error('stop after session request'));
+    await expect(
+      provider.postPending(
+        'id',
+        'token',
+        [
+          {
+            message: 'text',
+            media: [{ path: 'https://example.test/v.mp4' }],
+            settings: { title: 'T', type: 'private', ...settings },
+          },
+        ] as any,
+        {} as any
+      )
+    ).rejects.toThrow('stop after session request');
+    return JSON.parse(fetchSpy.mock.calls[0][1].body).status;
+  };
+
+  it('marks synthetic media from the upstream checkbox, even over the API field', async () => {
+    expect(
+      (await sessionStatus({ made_with_ai: true, containsSyntheticMedia: 'no' }))
+        .containsSyntheticMedia
+    ).toBe(true);
+  });
+
+  it('keeps the API field containsSyntheticMedia', async () => {
+    expect(
+      (await sessionStatus({ containsSyntheticMedia: 'yes' })).containsSyntheticMedia
+    ).toBe(true);
+    expect(
+      (await sessionStatus({ containsSyntheticMedia: 'no' })).containsSyntheticMedia
+    ).toBe(false);
+  });
+
+  it('leaves the disclosure out when neither is set and passes publishAt for private uploads', async () => {
+    const status = await sessionStatus({ publishAt: '2026-12-08T15:00:00Z' });
+    expect(status).not.toHaveProperty('containsSyntheticMedia');
+    expect(status.publishAt).toBe('2026-12-08T15:00:00Z');
+  });
+});
